@@ -1,0 +1,13 @@
+# Personal instance data & uploaded media (keep out of Git)
+data/config.json
+data/playlists.json
+data/tags.json
+data/shares.json
+data/covers/*
+!data/covers/.gitkeep
+data/music/*
+!data/music/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
