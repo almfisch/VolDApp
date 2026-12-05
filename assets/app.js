@@ -110,6 +110,8 @@
     hardDrive: '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
     palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    folderInput: '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
   };
 
   function ic(name, size) {
@@ -151,7 +153,11 @@
   }
 
   function streamUrl(song, download) {
-    return './stream.php?f=' + encodeURIComponent(song.filename) + (download ? '&dl=1' : '');
+    return (
+      './stream.php?f=' +
+      encodeURIComponent(song.filename) +
+      (download ? '&dl=1&s=' + encodeURIComponent(song.id) : '')
+    );
   }
 
   function baseUrl() {
@@ -212,6 +218,22 @@
     const map = new Map();
     for (const pl of state.playlists) {
       for (const s of pl.songs) map.set(s.id, { song: s, playlist: pl });
+    }
+    return map;
+  }
+
+  function playlistsForFilenameMap() {
+    const map = new Map();
+    if (!state.isAdmin) return map;
+    for (const pl of state.playlists) {
+      const seen = new Set();
+      for (const s of pl.songs || []) {
+        if (!s.filename || seen.has(s.filename)) continue;
+        seen.add(s.filename);
+        const list = map.get(s.filename);
+        if (list) list.push(pl);
+        else map.set(s.filename, [pl]);
+      }
     }
     return map;
   }
@@ -651,6 +673,7 @@
               ${pl.isPrivate ? `<div class="pl-private-badge" title="${esc(t('playlist.privateLinkOnly'))}">${ic('lock', 12)}<span>${esc(t('playlist.privateBadge'))}</span></div>` : ''}
               <div class="pl-card-actions">
                 <button class="pl-card-btn" data-copy-pl="${esc(pl.id)}" title="${esc(t('home.copyLink'))}">${ic('link', 14)}</button>
+                ${state.isAdmin ? `<button class="pl-card-btn" data-dup-pl="${esc(pl.id)}" title="${esc(t('playlist.duplicateTitle'))}">${ic('copy', 14)}</button>` : ''}
                 ${state.isAdmin ? `<button class="pl-card-btn" data-rename-pl="${esc(pl.id)}" title="${esc(t('playlist.rename'))}">${ic('pencil', 14)}</button>` : ''}
                 ${state.isAdmin ? `<button class="pl-card-btn" data-del-pl="${esc(pl.id)}" title="${esc(t('playlist.delete'))}">${ic('trash', 14)}</button>` : ''}
               </div>
@@ -730,6 +753,13 @@
       b.onclick = (e) => {
         e.stopPropagation();
         copyLink('playlist=' + encodeURIComponent(b.getAttribute('data-copy-pl')));
+      };
+    });
+    root.querySelectorAll('[data-dup-pl]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const pl = state.playlists.find((p) => p.id === b.getAttribute('data-dup-pl'));
+        if (pl) openDuplicatePlaylistModal(pl);
       };
     });
     root.querySelectorAll('[data-rename-pl]').forEach((b) => {
@@ -823,6 +853,7 @@
             ${opts.isEditable && state.isAdmin ? `<button class="btn ${opts.isPrivate ? 'btn-private-active' : ''}" id="btn-pl-private" title="${esc(opts.isPrivate ? t('playlist.makePublicTitle') : t('playlist.makePrivateTitle'))}">${opts.isPrivate ? ic('lock', 14) : ic('globe', 14)}<span>${esc(opts.isPrivate ? t('playlist.privateLinkOnly') : t('playlist.publicLabel'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin ? `<button class="btn ${opts.allowDownloads === false ? 'btn-dl-off' : ''}" id="btn-pl-dl" title="${esc(t('playlist.downloadsToggleTitle'))}">${ic('download', 14)}<span>${esc(opts.allowDownloads === false ? t('playlist.downloadsOff') : t('playlist.downloadsOn'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin && songs.length > 1 ? `<button class="btn" id="btn-pl-random" title="${esc(t('playlist.randomizeTitle'))}">${ic('dices', 15)}<span>${esc(t('playlist.randomize'))}</span></button>` : ''}
+            ${opts.isEditable && state.isAdmin ? `<button class="btn" id="btn-pl-dup" title="${esc(t('playlist.duplicateTitle'))}">${ic('copy', 14)}<span>${esc(t('playlist.duplicate'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin ? `<button class="btn" id="btn-pl-rename">${ic('pencil', 14)}<span>${esc(t('playlist.rename'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin ? `<button class="btn" id="btn-pl-regen">${ic('refresh', 14)}<span>${esc(t('playlist.newCover'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin ? `<button class="btn btn-danger" id="btn-pl-del">${ic('trash', 14)}<span>${esc(t('playlist.delete'))}</span></button>` : ''}
@@ -887,6 +918,7 @@
                 <button class="btn btn-primary" id="btn-bulk-add" style="padding:7px 12px;">${ic('plus', 14)}<span>${esc(t('bulk.addTag'))}</span></button>
                 <button class="btn" id="btn-bulk-rm" style="padding:7px 12px;">${ic('minus', 14)}<span>${esc(t('bulk.removeTag'))}</span></button>
               ` : `<span style="font-size:12px;color:var(--text-2);">${esc(t('playlist.noTagsYet'))}</span>`}
+              <button class="btn" id="btn-bulk-transfer" style="padding:7px 12px;">${ic('folderInput', 14)}<span>${esc(t('bulk.transfer'))}</span></button>
               <button class="btn" id="btn-bulk-clear" style="padding:7px 10px;">${ic('x', 13)}<span>${esc(t('bulk.clear'))}</span></button>
             </div>
           ` : ''}
@@ -895,12 +927,18 @@
 
       ${filtered.length === 0 ? `<div class="card-panel" style="text-align:center;color:var(--text-2);padding:40px 20px;">${esc(songs.length === 0 ? t('playlist.empty') : t('playlist.noMatches'))}</div>` : `
         <div class="track-list" id="track-list">
-          ${filtered.map((s) => {
+          ${(() => {
+            const plByFile = playlistsForFilenameMap();
+            return filtered.map((s) => {
             const isPlaying = cur && cur.id === s.id && player.isPlaying;
             const isCur = cur && cur.id === s.id;
             const inMz = state.merkzettel.includes(s.id);
             const isSel = activeSelectedIds.includes(s.id);
             const tagNames = (s.tags || []).map((tid) => tMap.get(tid)).filter(Boolean);
+            const matchingPls = state.isAdmin ? plByFile.get(s.filename) || [] : [];
+            const linkedPls = opts.playlistId
+              ? matchingPls.filter((p) => p.id !== opts.playlistId)
+              : matchingPls;
             const popOpen = state.openTagPopoverSongId === s.id;
             return `
               <div class="track-row ${showBulk ? 'has-check' : ''} ${isCur ? 'playing' : ''} ${isSel ? 'selected' : ''}" data-song-id="${esc(s.id)}" ${canDrag ? 'draggable="true"' : ''}>
@@ -915,6 +953,7 @@
                   <div class="track-sub">
                     <span class="mono">▶ ${s.plays || 0}</span>
                     ${tagNames.length ? ' · ' + tagNames.map((tg) => `<span style="color:${esc(tg.color)}">${esc(tg.name)}</span>`).join(' · ') : ''}
+                    ${state.isAdmin && linkedPls.length > 0 ? `<span class="song-pl-inline"> · <span style="color:var(--gold);display:inline-flex;">${ic('playlists', 12)}</span> <span>${esc(opts.playlistId ? t('song.alsoIn') : t('song.inPlaylists'))}</span> ${linkedPls.map((p) => `<button type="button" class="song-pl-link" data-jump-pl="${esc(p.id)}">${p.isPrivate ? ic('lock', 10) : ''}<span>${esc(p.name)}</span></button>`).join(', ')}</span>` : ''}
                   </div>
                 </div>
                 <div class="track-meta mono">${fmtDur(s.duration)}</div>
@@ -924,6 +963,7 @@
                   ${state.isAdmin ? `<button class="icon-act ${inMz ? 'active' : ''}" data-mz-toggle="${esc(s.id)}" title="${esc(inMz ? t('playlist.removeFromShortlist') : t('playlist.addToShortlist'))}">${inMz ? ic('bookmarkCheck', 15) : ic('bookmarkPlus', 15)}</button>` : ''}
                   ${(opts.isSongDownloadable ? opts.isSongDownloadable(s) : opts.allowDownloads !== false) ? `<a class="icon-act" href="${esc(streamUrl(s, true))}" download title="${esc(t('playlist.downloadSong'))}">${ic('download', 15)}</a>` : ''}
                   <button class="icon-act" data-copy-song="${esc(s.id)}" title="${esc(t('playlist.copySongLink'))}">${ic('link', 15)}</button>
+                  ${opts.isEditable && state.isAdmin ? `<button class="icon-act" data-transfer-song="${esc(s.id)}" title="${esc(t('song.transferTitle'))}">${ic('folderInput', 14)}</button>` : ''}
                   ${opts.isEditable && state.isAdmin ? `<button class="icon-act" data-rename-song="${esc(s.id)}" title="${esc(t('playlist.renameSong'))}">${ic('pencil', 14)}</button>` : ''}
                   ${opts.isEditable && state.isAdmin ? `<button class="icon-act" data-del-song="${esc(s.id)}" title="${esc(t('playlist.deleteSong'))}">${ic('trash', 14)}</button>` : ''}
                 </div>
@@ -948,7 +988,8 @@
                 ` : ''}
               </div>
             `;
-          }).join('')}
+          }).join('');
+          })()}
         </div>
       `}
     `;
@@ -974,6 +1015,8 @@
     if (btnPlDl && opts.onToggleDownloads) btnPlDl.onclick = opts.onToggleDownloads;
     const btnPlRandom = document.getElementById('btn-pl-random');
     if (btnPlRandom && opts.onRandomize) btnPlRandom.onclick = opts.onRandomize;
+    const btnPlDup = document.getElementById('btn-pl-dup');
+    if (btnPlDup && opts.onDuplicate) btnPlDup.onclick = opts.onDuplicate;
     const btnPlRename = document.getElementById('btn-pl-rename');
     if (btnPlRename && opts.onRename) btnPlRename.onclick = opts.onRename;
     const btnPlRegen = document.getElementById('btn-pl-regen');
@@ -1091,6 +1134,21 @@
     if (btnBulkAdd) btnBulkAdd.onclick = () => runBulkTag('add');
     const btnBulkRm = document.getElementById('btn-bulk-rm');
     if (btnBulkRm) btnBulkRm.onclick = () => runBulkTag('remove');
+    const btnBulkTransfer = document.getElementById('btn-bulk-transfer');
+    if (btnBulkTransfer) {
+      btnBulkTransfer.onclick = () => {
+        if (!activeSelectedIds.length) return;
+        const singleSong =
+          activeSelectedIds.length === 1
+            ? songs.find((s) => s.id === activeSelectedIds[0])
+            : null;
+        openTransferSongsModal(
+          activeSelectedIds.slice(),
+          opts.playlistId,
+          singleSong ? singleSong.title : null
+        );
+      };
+    }
     const btnBulkClear = document.getElementById('btn-bulk-clear');
     if (btnBulkClear) {
       btnBulkClear.onclick = () => {
@@ -1118,6 +1176,12 @@
     });
     root.querySelectorAll('[data-open-song]').forEach((el) => {
       el.onclick = () => navigate({ type: 'song', songId: el.getAttribute('data-open-song') });
+    });
+    root.querySelectorAll('[data-jump-pl]').forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        navigate({ type: 'playlist', playlistId: el.getAttribute('data-jump-pl') });
+      };
     });
     root.querySelectorAll('[data-copy-song]').forEach((el) => {
       el.onclick = () => copyLink('song=' + encodeURIComponent(el.getAttribute('data-copy-song')));
@@ -1159,6 +1223,14 @@
         await api('update_song', { id: sid, tags: nextTags });
         info.song.tags = nextTags;
         renderMain();
+      };
+    });
+    root.querySelectorAll('[data-transfer-song]').forEach((el) => {
+      el.onclick = () => {
+        const sid = el.getAttribute('data-transfer-song');
+        const info = allSongsMap().get(sid);
+        if (!info) return;
+        openTransferSongsModal([sid], opts.playlistId || info.playlist.id, info.song.title);
       };
     });
     root.querySelectorAll('[data-rename-song]').forEach((el) => {
@@ -1269,6 +1341,7 @@
           await loadState();
           toast(t('toast.randomized'));
         },
+        onDuplicate: () => openDuplicatePlaylistModal(pl),
         onRename: () => openRenamePlaylistModal(pl),
         onRegenCover: async () => {
           const seed = pl.id + '|' + pl.name + '|' + Date.now();
@@ -1338,15 +1411,21 @@
     }
     const { song, playlist } = entry;
     const canDownload = playlist.allowDownloads !== false;
+    const canAccessPlaylist = !!playlist.id && (state.isAdmin || !playlist.isPrivate);
     const tMap = tagMap();
     const cur = currentTrack();
     const isPlaying = cur && cur.id === song.id && player.isPlaying;
     const tagObjs = (song.tags || []).map((id) => tMap.get(id)).filter(Boolean);
     const inMz = state.merkzettel.includes(song.id);
+    const containingPlaylists = state.isAdmin
+      ? state.playlists.filter((p) => (p.songs || []).some((s) => s.filename === song.filename))
+      : [];
 
     root.innerHTML = `
       <div style="margin-bottom:18px;">
-        <button class="btn" id="btn-back-pl">${ic('arrowLeft', 15)}<span>${esc(t('song.backTo', { playlist: playlist.name }))}</span></button>
+        ${canAccessPlaylist
+          ? `<button class="btn" id="btn-back-pl">${ic('arrowLeft', 15)}<span>${esc(t('song.backTo', { playlist: playlist.name }))}</span></button>`
+          : `<button class="btn" id="btn-back-home-song">${ic('arrowLeft', 15)}<span>${esc(t('playlist.backAll'))}</span></button>`}
       </div>
       <div class="detail-hero" style="border-bottom:none;padding-bottom:0;align-items:flex-start;">
         <div class="detail-cover" style="width:270px;height:270px;"><img src="${esc(coverUrl(song, 'song'))}" alt="${esc(song.title)}" /></div>
@@ -1354,8 +1433,7 @@
           <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">${esc(t('song.label'))}</div>
           <h1>${esc(song.title)}</h1>
           <div class="meta-line" style="margin-bottom:8px;">
-            <span>${esc(t('song.playlistPrefix'))} <strong>${esc(playlist.name)}</strong></span>
-            <span>·</span>
+            ${canAccessPlaylist ? `<span>${esc(t('song.playlistPrefix'))} <strong>${esc(playlist.name)}</strong></span><span>·</span>` : ''}
             <span class="mono">${fmtDur(song.duration)}</span>
             <span>·</span>
             <span>${fmtDate(song.createdAt)}</span>
@@ -1363,19 +1441,33 @@
             <span class="mono">▶ ${song.plays || 0}</span>
           </div>
           ${tagObjs.length ? `<div class="meta-line">${tagObjs.map((tg) => `<span style="color:${esc(tg.color)};font-weight:600">${esc(tg.name)}</span>`).join('<span>·</span>')}</div>` : ''}
+          ${state.isAdmin && containingPlaylists.length > 0 ? `
+            <div class="song-pl-list">
+              <span class="song-pl-label">${ic('playlists', 14)}<span>${esc(t('song.inPlaylists'))}</span></span>
+              ${containingPlaylists.map((p) => `<button type="button" class="song-pl-chip ${p.id === playlist.id ? 'current' : ''}" data-song-jump-pl="${esc(p.id)}">${p.isPrivate ? ic('lock', 12) : ''}<span>${esc(p.name)}</span></button>`).join('')}
+            </div>
+          ` : ''}
           <div class="detail-actions">
             <button class="btn btn-primary" id="btn-song-play">${isPlaying ? ic('pause', 14) + '<span>' + esc(t('playlist.pause')) + '</span>' : ic('play', 14) + '<span>' + esc(t('playlist.play')) + '</span>'}</button>
             ${canDownload ? `<a class="btn" href="${esc(streamUrl(song, true))}" download>${ic('download', 15)}<span>${esc(t('song.download'))}</span></a>` : ''}
             <button class="btn" id="btn-song-copy">${ic('link', 15)}<span>${esc(t('playlist.copyLink'))}</span></button>
             ${state.isAdmin ? `<button class="btn" id="btn-song-mz">${inMz ? ic('bookmarkCheck', 15) + '<span>' + esc(t('song.onShortlist')) + '</span>' : ic('bookmarkPlus', 15) + '<span>' + esc(t('song.shortlist')) + '</span>'}</button>` : ''}
+            ${state.isAdmin ? `<button class="btn" id="btn-song-transfer" title="${esc(t('song.transferTitle'))}">${ic('folderInput', 14)}<span>${esc(t('song.transfer'))}</span></button>` : ''}
             ${state.isAdmin ? `<button class="btn" id="btn-song-regen">${ic('refresh', 14)}<span>${esc(t('playlist.newCover'))}</span></button>` : ''}
           </div>
         </div>
       </div>
     `;
 
-    document.getElementById('btn-back-pl').onclick = () => navigate({ type: 'playlist', playlistId: playlist.id });
-    document.getElementById('btn-song-play').onclick = () => togglePlayTrack(playlist.songs, song);
+    const backPlBtn = document.getElementById('btn-back-pl');
+    if (backPlBtn) backPlBtn.onclick = () => navigate({ type: 'playlist', playlistId: playlist.id });
+    const backHomeSongBtn = document.getElementById('btn-back-home-song');
+    if (backHomeSongBtn) backHomeSongBtn.onclick = () => navigate({ type: 'home' });
+    root.querySelectorAll('[data-song-jump-pl]').forEach((el) => {
+      el.onclick = () => navigate({ type: 'playlist', playlistId: el.getAttribute('data-song-jump-pl') });
+    });
+    document.getElementById('btn-song-play').onclick = () =>
+      togglePlayTrack(canAccessPlaylist ? playlist.songs : [song], song);
     document.getElementById('btn-song-copy').onclick = () => copyLink('song=' + encodeURIComponent(song.id));
     const mzBtn = document.getElementById('btn-song-mz');
     if (mzBtn) {
@@ -1390,6 +1482,10 @@
         renderTopbar();
         renderMain();
       };
+    }
+    const transferBtn = document.getElementById('btn-song-transfer');
+    if (transferBtn) {
+      transferBtn.onclick = () => openTransferSongsModal([song.id], playlist.id, song.title);
     }
     const regen = document.getElementById('btn-song-regen');
     if (regen) {
@@ -2082,6 +2178,153 @@
       await loadState();
       toast(t('toast.playlistRenamed'));
     };
+  }
+
+  function openDuplicatePlaylistModal(pl) {
+    const root = document.getElementById('modal-root');
+    const defaultName = pl.name + ' (' + t('playlist.copySuffix') + ')';
+    root.innerHTML = `
+      <div class="modal-backdrop" id="m-bg">
+        <div class="modal-card">
+          <h2 style="margin-bottom:16px;">${esc(t('modal.duplicatePlaylistTitle'))}</h2>
+          <form id="pl-dup-form">
+            <div class="form-group"><label>${esc(t('modal.playlistNameLabel'))}</label><input class="input" id="pl-dup-name" value="${esc(defaultName)}" required autofocus /></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button type="button" class="btn" id="m-cancel">${esc(t('modal.cancel'))}</button>
+              <button type="submit" class="btn btn-primary" id="pl-dup-submit">${esc(t('modal.duplicateConfirm'))}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById('m-bg').onclick = (e) => {
+      if (e.target.id === 'm-bg') closeModal();
+    };
+    document.getElementById('m-cancel').onclick = closeModal;
+    document.getElementById('pl-dup-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('pl-dup-name').value.trim();
+      if (!name) return;
+      const submitBtn = document.getElementById('pl-dup-submit');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = t('modal.pleaseWait');
+      }
+      try {
+        const res = await api('duplicate_playlist', { id: pl.id, name });
+        closeModal();
+        await loadState();
+        navigate({ type: 'playlist', playlistId: res.playlist.id });
+        toast(t('toast.playlistDuplicated', { name: res.playlist.name }));
+      } catch (err) {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = t('modal.duplicateConfirm');
+        }
+        toast(err.message);
+      }
+    };
+  }
+
+  function openTransferSongsModal(songIds, sourcePlaylistId, songTitle) {
+    if (!songIds || !songIds.length) return;
+    const otherPlaylists = state.playlists.filter((p) => p.id !== sourcePlaylistId);
+    let mode = otherPlaylists.length > 0 ? 'move' : 'copy';
+    let targetId = (mode === 'move' ? otherPlaylists : state.playlists)[0]?.id || '';
+
+    const renderModal = () => {
+      const available = mode === 'move' ? otherPlaylists : state.playlists;
+      if (!available.some((p) => p.id === targetId)) {
+        targetId = available[0]?.id || '';
+      }
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="modal-backdrop" id="m-bg">
+          <div class="modal-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <h2>${esc(songIds.length === 1 ? t('modal.transferSingleTitle') : t('modal.transferTitle'))}</h2>
+              <button type="button" class="icon-act" id="m-x">${ic('x', 16)}</button>
+            </div>
+            <p style="font-size:13px;color:var(--text-2);margin:0 0 16px;">
+              ${esc(songIds.length === 1 && songTitle ? songTitle : t('modal.transferCountHint', { count: songIds.length }))}
+            </p>
+            <form id="transfer-form">
+              <div class="form-group">
+                <label>${esc(t('modal.transferModeLabel'))}</label>
+                <div class="transfer-mode-grid">
+                  <button type="button" class="btn ${mode === 'move' ? 'btn-private-active' : ''}" id="tr-mode-move">${ic('folderInput', 14)}<span>${esc(t('modal.transferMove'))}</span></button>
+                  <button type="button" class="btn ${mode === 'copy' ? 'btn-private-active' : ''}" id="tr-mode-copy">${ic('copy', 14)}<span>${esc(t('modal.transferCopy'))}</span></button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>${esc(t('modal.transferTargetLabel'))}</label>
+                ${available.length === 0
+                  ? `<div style="padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);font-size:12px;color:var(--text-2);">${esc(t('modal.transferNoOtherPlaylists'))}</div>`
+                  : `<select class="select" id="tr-target" style="width:100%;">
+                      ${available.map((pl) => `<option value="${esc(pl.id)}" ${pl.id === targetId ? 'selected' : ''}>${esc(pl.name)} (${pl.songs.length})</option>`).join('')}
+                    </select>`}
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="btn" id="m-cancel">${esc(t('modal.cancel'))}</button>
+                <button type="submit" class="btn btn-primary" id="tr-submit" ${!targetId ? 'disabled' : ''}>${esc(mode === 'move' ? t('modal.transferMove') : t('modal.transferCopy'))}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      document.getElementById('m-bg').onclick = (e) => {
+        if (e.target.id === 'm-bg') closeModal();
+      };
+      document.getElementById('m-x').onclick = closeModal;
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('tr-mode-move').onclick = () => {
+        mode = 'move';
+        renderModal();
+      };
+      document.getElementById('tr-mode-copy').onclick = () => {
+        mode = 'copy';
+        renderModal();
+      };
+      const targetSel = document.getElementById('tr-target');
+      if (targetSel) {
+        targetSel.onchange = (e) => {
+          targetId = e.target.value;
+        };
+      }
+      document.getElementById('transfer-form').onsubmit = async (e) => {
+        e.preventDefault();
+        if (!targetId) return;
+        const submitBtn = document.getElementById('tr-submit');
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = t('modal.pleaseWait');
+        }
+        try {
+          const res = await api('transfer_songs', {
+            songIds,
+            targetPlaylistId: targetId,
+            mode,
+          });
+          state.selectedSongIds = [];
+          closeModal();
+          await loadState();
+          toast(
+            t(mode === 'move' ? 'toast.songsMoved' : 'toast.songsCopied', {
+              count: res.count || songIds.length,
+              playlist: res.targetPlaylistName || '',
+            })
+          );
+        } catch (err) {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = mode === 'move' ? t('modal.transferMove') : t('modal.transferCopy');
+          }
+          toast(err.message);
+        }
+      };
+    };
+
+    renderModal();
   }
 
   function render() {

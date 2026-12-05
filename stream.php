@@ -32,28 +32,60 @@ if (!$fullPath) {
 
 // Look up containing playlist's download permission & pretty song title
 $downloadName = $fileParam;
+$songIdParam = isset($_GET['s']) && is_string($_GET['s']) ? trim($_GET['s']) : '';
 if ($download && is_file($playlistsFile)) {
     $raw = file_get_contents($playlistsFile);
     $decoded = $raw ? json_decode($raw, true) : null;
     if (is_array($decoded)) {
-        foreach ($decoded as $pl) {
-            if (!empty($pl['songs']) && is_array($pl['songs'])) {
-                foreach ($pl['songs'] as $song) {
-                    if (($song['filename'] ?? '') === $fileParam) {
-                        if (array_key_exists('allowDownloads', $pl) && !$pl['allowDownloads']) {
-                            http_response_code(403);
-                            exit('Downloads are disabled for this playlist');
+        $ext = pathinfo($fileParam, PATHINFO_EXTENSION);
+        $matchedAny = false;
+        $allowed = false;
+
+        if ($songIdParam !== '') {
+            foreach ($decoded as $pl) {
+                if (!empty($pl['songs']) && is_array($pl['songs'])) {
+                    foreach ($pl['songs'] as $song) {
+                        if (($song['id'] ?? '') === $songIdParam && ($song['filename'] ?? '') === $fileParam) {
+                            $matchedAny = true;
+                            if (!array_key_exists('allowDownloads', $pl) || $pl['allowDownloads']) {
+                                $allowed = true;
+                                $safeTitle = preg_replace('/[^a-zA-Z0-9äöüÄÖÜß _.-]/u', '_', (string)($song['title'] ?? 'song'));
+                                $safeTitle = trim((string)$safeTitle, " ._");
+                                if ($safeTitle !== '') {
+                                    $downloadName = $safeTitle . '.' . $ext;
+                                }
+                            }
+                            break 2;
                         }
-                        $ext = pathinfo($fileParam, PATHINFO_EXTENSION);
-                        $safeTitle = preg_replace('/[^a-zA-Z0-9äöüÄÖÜß _.-]/u', '_', (string)($song['title'] ?? 'song'));
-                        $safeTitle = trim((string)$safeTitle, " ._");
-                        if ($safeTitle !== '') {
-                            $downloadName = $safeTitle . '.' . $ext;
-                        }
-                        break 2;
                     }
                 }
             }
+        }
+
+        if (!$matchedAny) {
+            foreach ($decoded as $pl) {
+                if (!empty($pl['songs']) && is_array($pl['songs'])) {
+                    foreach ($pl['songs'] as $song) {
+                        if (($song['filename'] ?? '') === $fileParam) {
+                            $matchedAny = true;
+                            if (!array_key_exists('allowDownloads', $pl) || $pl['allowDownloads']) {
+                                $allowed = true;
+                                $safeTitle = preg_replace('/[^a-zA-Z0-9äöüÄÖÜß _.-]/u', '_', (string)($song['title'] ?? 'song'));
+                                $safeTitle = trim((string)$safeTitle, " ._");
+                                if ($safeTitle !== '') {
+                                    $downloadName = $safeTitle . '.' . $ext;
+                                }
+                                break 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($matchedAny && !$allowed) {
+            http_response_code(403);
+            exit('Downloads are disabled for this playlist');
         }
     }
 }

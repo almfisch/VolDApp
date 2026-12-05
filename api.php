@@ -129,6 +129,71 @@ function deleteFileSafe(string $dir, string $filename): void {
     }
 }
 
+function isMusicFileReferenced(array $playlists, string $filename): bool {
+    if ($filename === '') return false;
+    $clean = basename($filename);
+    foreach ($playlists as $pl) {
+        foreach (($pl['songs'] ?? []) as $s) {
+            $sf = (string)($s['filename'] ?? '');
+            if ($sf !== '' && basename($sf) === $clean) return true;
+        }
+    }
+    return false;
+}
+
+function isCoverFileReferenced(array $playlists, string $filename): bool {
+    if ($filename === '') return false;
+    $clean = basename($filename);
+    foreach ($playlists as $pl) {
+        $pc = (string)($pl['cover'] ?? '');
+        if ($pc !== '' && basename($pc) === $clean) return true;
+        foreach (($pl['songs'] ?? []) as $s) {
+            $sc = (string)($s['cover'] ?? '');
+            if ($sc !== '' && basename($sc) === $clean) return true;
+        }
+    }
+    return false;
+}
+
+function deleteMusicIfUnused(array $playlists, string $musicDir, string $filename): void {
+    if ($filename === '') return;
+    if (!isMusicFileReferenced($playlists, $filename)) {
+        deleteFileSafe($musicDir, $filename);
+    }
+}
+
+function deleteCoverIfUnused(array $playlists, string $coversDir, string $filename): void {
+    if ($filename === '') return;
+    if (!isCoverFileReferenced($playlists, $filename)) {
+        deleteFileSafe($coversDir, $filename);
+    }
+}
+
+function cloneSongForPlaylist(array $song, string $targetPlaylistId, int $order, string $musicDir, string $coversDir): ?array {
+    $rawAudio = (string)($song['filename'] ?? '');
+    $cleanAudio = $rawAudio !== '' ? basename($rawAudio) : '';
+    $realMusicDir = realpath($musicDir);
+    $srcPath = $cleanAudio !== '' ? realpath($musicDir . DIRECTORY_SEPARATOR . $cleanAudio) : false;
+    if (!$realMusicDir || !$srcPath || strpos($srcPath, $realMusicDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($srcPath)) {
+        return null;
+    }
+    $newSongId = genId('s_');
+    return [
+        'id' => $newSongId,
+        'playlistId' => $targetPlaylistId,
+        'title' => (string)($song['title'] ?? ''),
+        'filename' => $cleanAudio,
+        'originalName' => (string)($song['originalName'] ?? $cleanAudio),
+        'duration' => (int)($song['duration'] ?? 0),
+        'cover' => (string)($song['cover'] ?? ''),
+        'coverSeed' => (string)($song['coverSeed'] ?? ($newSongId . '|' . gmdate('c'))),
+        'tags' => is_array($song['tags'] ?? null) ? array_values(array_map('strval', $song['tags'])) : [],
+        'plays' => 0,
+        'createdAt' => gmdate('c'),
+        'order' => $order,
+    ];
+}
+
 // Fallback binary audio duration estimation (MP3 / OGG / M4A) when metadata is absent
 function estimateAudioDuration(string $path, string $ext): int {
     $size = filesize($path);
@@ -375,13 +440,30 @@ if ($action === 'get_song' && $method === 'GET') {
         $songs = isset($pl['songs']) && is_array($pl['songs']) ? $pl['songs'] : [];
         usort($songs, fn($a, $b) => ($a['order'] ?? 0) <=> ($b['order'] ?? 0));
         $plAllows = !array_key_exists('allowDownloads', $pl) || (bool)$pl['allowDownloads'];
+        $plPrivate = !empty($pl['isPrivate']);
+        $hidePlaylist = $plPrivate && !isAdmin();
         foreach ($songs as $s) {
             if (($s['id'] ?? '') === $songId) {
-                $pl['allowDownloads'] = $plAllows;
-                $pl['isPrivate'] = !empty($pl['isPrivate']);
-                $pl['songs'] = $songs;
                 $s['allowDownloads'] = $plAllows;
-                $s['playlistName'] = (string)($pl['name'] ?? '');
+                $s['playlistName'] = $hidePlaylist ? '' : (string)($pl['name'] ?? '');
+                if ($hidePlaylist) {
+                    $s['playlistId'] = '';
+                    $safePlaylist = [
+                        'id' => '',
+                        'name' => '',
+                        'cover' => '',
+                        'coverSeed' => '',
+                        'createdAt' => (string)($pl['createdAt'] ?? ''),
+                        'order' => 0,
+                        'allowDownloads' => $plAllows,
+                        'isPrivate' => true,
+                        'songs' => [$s],
+                    ];
+                    respond(['song' => $s, 'playlist' => $safePlaylist]);
+                }
+                $pl['allowDownloads'] = $plAllows;
+                $pl['isPrivate'] = $plPrivate;
+                $pl['songs'] = $songs;
                 respond(['song' => $s, 'playlist' => $pl]);
             }
         }
@@ -407,8 +489,10 @@ if ($action === 'get_share' && $method === 'GET') {
     $songById = [];
     foreach ($allPlaylists as $pl) {
         $plAllows = !array_key_exists('allowDownloads', $pl) || (bool)$pl['allowDownloads'];
-        $plName = (string)($pl['name'] ?? '');
+        $hidePlaylist = !empty($pl['isPrivate']) && !isAdmin();
+        $plName = $hidePlaylist ? '' : (string)($pl['name'] ?? '');
         foreach (($pl['songs'] ?? []) as $s) {
+            if ($hidePlaylist) $s['playlistId'] = '';
             $s['allowDownloads'] = $plAllows;
             $s['playlistName'] = $plName;
             $songById[(string)($s['id'] ?? '')] = $s;
@@ -589,6 +673,7 @@ if ($action === 'update_playlist' && $method === 'POST') {
     $id = (string)($body['id'] ?? '');
     $playlists = readJson($playlistsFile, []);
     $found = null;
+    $oldCover = '';
     foreach ($playlists as &$pl) {
         if (($pl['id'] ?? '') === $id) {
             if (isset($body['name']) && trim((string)$body['name']) !== '') {
@@ -603,7 +688,7 @@ if ($action === 'update_playlist' && $method === 'POST') {
             if (!empty($body['coverPng'])) {
                 $newCover = saveBase64Png((string)$body['coverPng'], $coversDir, 'pl_');
                 if ($newCover !== '') {
-                    deleteFileSafe($coversDir, (string)($pl['cover'] ?? ''));
+                    $oldCover = (string)($pl['cover'] ?? '');
                     $pl['cover'] = $newCover;
                     if (!empty($body['coverSeed'])) $pl['coverSeed'] = (string)$body['coverSeed'];
                 }
@@ -617,7 +702,50 @@ if ($action === 'update_playlist' && $method === 'POST') {
     unset($pl);
     if (!$found) respond(['error' => 'Playlist not found.'], 404);
     writeJson($playlistsFile, $playlists);
+    if ($oldCover !== '') deleteCoverIfUnused($playlists, $coversDir, $oldCover);
     respond(['playlist' => $found]);
+}
+
+if ($action === 'duplicate_playlist' && $method === 'POST') {
+    requireAdmin();
+    $body = getJsonBody();
+    $sourceId = (string)($body['id'] ?? '');
+    $playlists = readJson($playlistsFile, []);
+    $source = null;
+    $maxOrder = -1;
+    foreach ($playlists as $pl) {
+        if (($pl['order'] ?? 0) > $maxOrder) $maxOrder = (int)$pl['order'];
+        if (($pl['id'] ?? '') === $sourceId) $source = $pl;
+    }
+    if (!$source) respond(['error' => 'Playlist not found.'], 404);
+
+    $requestedName = trim((string)($body['name'] ?? ''));
+    $newName = $requestedName !== '' ? $requestedName : ((string)$source['name'] . ' (Copy)');
+    $newId = genId('pl_');
+
+    $orderedSongs = is_array($source['songs'] ?? null) ? $source['songs'] : [];
+    usort($orderedSongs, fn($a, $b) => ($a['order'] ?? 0) <=> ($b['order'] ?? 0));
+    $clonedSongs = [];
+    foreach ($orderedSongs as $idx => $song) {
+        $cloned = cloneSongForPlaylist($song, $newId, (int)$idx, $musicDir, $coversDir);
+        if ($cloned !== null) $clonedSongs[] = $cloned;
+    }
+
+    $duplicated = [
+        'id' => $newId,
+        'name' => $newName,
+        'cover' => (string)($source['cover'] ?? ''),
+        'coverSeed' => (string)($source['coverSeed'] ?? ($newId . '|' . $newName . '|' . microtime(true))),
+        'createdAt' => gmdate('c'),
+        'order' => $maxOrder + 1,
+        'allowDownloads' => !array_key_exists('allowDownloads', $source) || (bool)$source['allowDownloads'],
+        'isPrivate' => !empty($source['isPrivate']),
+        'songs' => $clonedSongs,
+    ];
+
+    $playlists[] = $duplicated;
+    writeJson($playlistsFile, $playlists);
+    respond(['playlist' => $duplicated], 201);
 }
 
 if ($action === 'delete_playlist' && $method === 'POST') {
@@ -627,19 +755,28 @@ if ($action === 'delete_playlist' && $method === 'POST') {
     $playlists = readJson($playlistsFile, []);
     $remaining = [];
     $deletedSongIds = [];
+    $candidateMusic = [];
+    $candidateCovers = [];
     foreach ($playlists as $pl) {
         if (($pl['id'] ?? '') === $id) {
-            deleteFileSafe($coversDir, (string)($pl['cover'] ?? ''));
+            if (!empty($pl['cover'])) $candidateCovers[(string)$pl['cover']] = true;
             foreach ($pl['songs'] ?? [] as $s) {
                 $deletedSongIds[] = $s['id'];
-                deleteFileSafe($musicDir, (string)($s['filename'] ?? ''));
-                deleteFileSafe($coversDir, (string)($s['cover'] ?? ''));
+                if (!empty($s['filename'])) $candidateMusic[(string)$s['filename']] = true;
+                if (!empty($s['cover'])) $candidateCovers[(string)$s['cover']] = true;
             }
         } else {
             $remaining[] = $pl;
         }
     }
     writeJson($playlistsFile, $remaining);
+
+    foreach (array_keys($candidateMusic) as $mf) {
+        deleteMusicIfUnused($remaining, $musicDir, $mf);
+    }
+    foreach (array_keys($candidateCovers) as $cf) {
+        deleteCoverIfUnused($remaining, $coversDir, $cf);
+    }
 
     // Clean deleted song IDs from shares
     if (!empty($deletedSongIds)) {
@@ -782,12 +919,87 @@ if ($action === 'bulk_song_tags' && $method === 'POST') {
     respond(['ok' => true, 'updatedCount' => $updatedCount]);
 }
 
+if ($action === 'transfer_songs' && $method === 'POST') {
+    requireAdmin();
+    $body = getJsonBody();
+    $songIds = isset($body['songIds']) && is_array($body['songIds'])
+        ? array_values(array_unique(array_map('strval', $body['songIds'])))
+        : [];
+    $targetPlaylistId = trim((string)($body['targetPlaylistId'] ?? ''));
+    $mode = (($body['mode'] ?? 'move') === 'copy') ? 'copy' : 'move';
+
+    if (count($songIds) === 0 || $targetPlaylistId === '') {
+        respond(['error' => 'Songs and target playlist are required.'], 400);
+    }
+
+    $playlists = readJson($playlistsFile, []);
+    $targetIdx = -1;
+    foreach ($playlists as $idx => $pl) {
+        if (($pl['id'] ?? '') === $targetPlaylistId) {
+            $targetIdx = $idx;
+            break;
+        }
+    }
+    if ($targetIdx === -1) respond(['error' => 'Target playlist not found.'], 404);
+
+    $nextOrder = -1;
+    foreach (($playlists[$targetIdx]['songs'] ?? []) as $s) {
+        if (($s['order'] ?? 0) > $nextOrder) $nextOrder = (int)$s['order'];
+    }
+    $nextOrder++;
+
+    $transferredCount = 0;
+
+    foreach ($songIds as $sid) {
+        $srcPlIdx = -1;
+        $srcSongIdx = -1;
+        foreach ($playlists as $pIdx => $pl) {
+            foreach (($pl['songs'] ?? []) as $sIdx => $s) {
+                if (($s['id'] ?? '') === $sid) {
+                    $srcPlIdx = $pIdx;
+                    $srcSongIdx = $sIdx;
+                    break 2;
+                }
+            }
+        }
+        if ($srcPlIdx === -1 || $srcSongIdx === -1) continue;
+
+        $song = $playlists[$srcPlIdx]['songs'][$srcSongIdx];
+        if ($mode === 'move') {
+            if ($srcPlIdx === $targetIdx) continue;
+            array_splice($playlists[$srcPlIdx]['songs'], $srcSongIdx, 1);
+            $song['playlistId'] = $targetPlaylistId;
+            $song['order'] = $nextOrder++;
+            $playlists[$targetIdx]['songs'][] = $song;
+            $transferredCount++;
+        } else {
+            $cloned = cloneSongForPlaylist($song, $targetPlaylistId, $nextOrder++, $musicDir, $coversDir);
+            if ($cloned !== null) {
+                $playlists[$targetIdx]['songs'][] = $cloned;
+                $transferredCount++;
+            }
+        }
+    }
+
+    if ($transferredCount > 0) {
+        writeJson($playlistsFile, $playlists);
+    }
+    respond([
+        'ok' => true,
+        'count' => $transferredCount,
+        'mode' => $mode,
+        'targetPlaylistId' => $targetPlaylistId,
+        'targetPlaylistName' => (string)($playlists[$targetIdx]['name'] ?? ''),
+    ]);
+}
+
 if ($action === 'update_song' && $method === 'POST') {
     requireAdmin();
     $body = getJsonBody();
     $songId = (string)($body['id'] ?? '');
     $playlists = readJson($playlistsFile, []);
     $updated = null;
+    $oldCover = '';
 
     foreach ($playlists as &$pl) {
         foreach ($pl['songs'] as &$s) {
@@ -801,7 +1013,7 @@ if ($action === 'update_song' && $method === 'POST') {
                 if (!empty($body['coverPng'])) {
                     $newCover = saveBase64Png((string)$body['coverPng'], $coversDir, 's_');
                     if ($newCover !== '') {
-                        deleteFileSafe($coversDir, (string)($s['cover'] ?? ''));
+                        $oldCover = (string)($s['cover'] ?? '');
                         $s['cover'] = $newCover;
                         if (!empty($body['coverSeed'])) $s['coverSeed'] = (string)$body['coverSeed'];
                     }
@@ -814,6 +1026,7 @@ if ($action === 'update_song' && $method === 'POST') {
     unset($pl, $s);
     if (!$updated) respond(['error' => 'Song not found.'], 404);
     writeJson($playlistsFile, $playlists);
+    if ($oldCover !== '') deleteCoverIfUnused($playlists, $coversDir, $oldCover);
     respond(['song' => $updated]);
 }
 
@@ -823,13 +1036,15 @@ if ($action === 'delete_song' && $method === 'POST') {
     $songId = (string)($body['id'] ?? '');
     $playlists = readJson($playlistsFile, []);
     $removed = false;
+    $removedFilename = '';
+    $removedCover = '';
 
     foreach ($playlists as &$pl) {
         $next = [];
         foreach ($pl['songs'] as $s) {
             if (($s['id'] ?? '') === $songId) {
-                deleteFileSafe($musicDir, (string)($s['filename'] ?? ''));
-                deleteFileSafe($coversDir, (string)($s['cover'] ?? ''));
+                $removedFilename = (string)($s['filename'] ?? '');
+                $removedCover = (string)($s['cover'] ?? '');
                 $removed = true;
             } else {
                 $next[] = $s;
@@ -840,6 +1055,8 @@ if ($action === 'delete_song' && $method === 'POST') {
     unset($pl);
     if ($removed) {
         writeJson($playlistsFile, $playlists);
+        if ($removedFilename !== '') deleteMusicIfUnused($playlists, $musicDir, $removedFilename);
+        if ($removedCover !== '') deleteCoverIfUnused($playlists, $coversDir, $removedCover);
         $shares = readJson($sharesFile, []);
         foreach ($shares as &$sh) {
             $sh['songIds'] = array_values(array_filter($sh['songIds'] ?? [], fn($id) => $id !== $songId));
