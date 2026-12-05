@@ -160,6 +160,31 @@
     );
   }
 
+  function downloadSongsAsZip(songsToDownload, archiveName) {
+    if (!songsToDownload || !songsToDownload.length) return;
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = './zip.php';
+    form.style.display = 'none';
+
+    const idsInput = document.createElement('input');
+    idsInput.type = 'hidden';
+    idsInput.name = 'songIds';
+    idsInput.value = JSON.stringify(songsToDownload.map((s) => s.id));
+    form.appendChild(idsInput);
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'hidden';
+    nameInput.name = 'name';
+    nameInput.value = archiveName || 'playlist';
+    form.appendChild(nameInput);
+
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
+    toast(t('toast.zipStarted'));
+  }
+
   function baseUrl() {
     return window.location.origin + window.location.pathname;
   }
@@ -826,6 +851,10 @@
       state.selectedTagIds.length === 0;
     const canSaveSort = opts.isEditable && state.isAdmin && state.sort !== 'default' && songs.length > 1;
     const showBulk = opts.isEditable && state.isAdmin && songs.length > 0;
+    const isFiltered = !!state.search.trim() || state.selectedTagIds.length > 0;
+    const downloadableVisible = filtered.filter((s) =>
+      opts.isSongDownloadable ? opts.isSongDownloadable(s) : opts.allowDownloads !== false
+    );
 
     // Valid selected songs within this playlist
     const songIdSet = new Set(songs.map((s) => s.id));
@@ -850,6 +879,7 @@
             <button class="btn btn-primary" id="btn-play-all">${ic('play', 14)}<span>${esc(t('playlist.play'))}</span></button>
             <button class="btn" id="btn-shuffle-all">${ic('shuffle', 15)}<span>${esc(t('playlist.shuffle'))}</span></button>
             <button class="btn" id="btn-copy-this">${ic('link', 15)}<span>${esc(t('playlist.copyLink'))}</span></button>
+            ${downloadableVisible.length > 0 ? `<button class="btn ${isFiltered ? 'btn-private-active' : ''}" id="btn-download-zip" title="${esc(isFiltered ? t('playlist.downloadZipFilteredTitle') : t('playlist.downloadZipAllTitle'))}">${ic('download', 15)}<span>${esc(isFiltered ? t('playlist.downloadZipFiltered', { count: downloadableVisible.length }) : t('playlist.downloadZipAll', { count: downloadableVisible.length }))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin ? `<button class="btn ${opts.isPrivate ? 'btn-private-active' : ''}" id="btn-pl-private" title="${esc(opts.isPrivate ? t('playlist.makePublicTitle') : t('playlist.makePrivateTitle'))}">${opts.isPrivate ? ic('lock', 14) : ic('globe', 14)}<span>${esc(opts.isPrivate ? t('playlist.privateLinkOnly') : t('playlist.publicLabel'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin ? `<button class="btn ${opts.allowDownloads === false ? 'btn-dl-off' : ''}" id="btn-pl-dl" title="${esc(t('playlist.downloadsToggleTitle'))}">${ic('download', 14)}<span>${esc(opts.allowDownloads === false ? t('playlist.downloadsOff') : t('playlist.downloadsOn'))}</span></button>` : ''}
             ${opts.isEditable && state.isAdmin && songs.length > 1 ? `<button class="btn" id="btn-pl-random" title="${esc(t('playlist.randomizeTitle'))}">${ic('dices', 15)}<span>${esc(t('playlist.randomize'))}</span></button>` : ''}
@@ -1008,6 +1038,14 @@
     }
     const btnCopyThis = document.getElementById('btn-copy-this');
     if (btnCopyThis) btnCopyThis.onclick = () => copyLink(opts.shareQuery);
+    const btnDownloadZip = document.getElementById('btn-download-zip');
+    if (btnDownloadZip) {
+      btnDownloadZip.onclick = () =>
+        downloadSongsAsZip(
+          downloadableVisible,
+          isFiltered ? title + ' (' + t('playlist.filteredZipSuffix') + ')' : title
+        );
+    }
 
     const btnPlPrivate = document.getElementById('btn-pl-private');
     if (btnPlPrivate && opts.onTogglePrivate) btnPlPrivate.onclick = opts.onTogglePrivate;

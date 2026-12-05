@@ -68,6 +68,11 @@
     "playlist.downloadsOn": "Downloads: On",
     "playlist.downloadsOff": "Downloads: Off",
     "playlist.downloadsToggleTitle": "Allow or block song downloads for this playlist",
+    "playlist.downloadZipAll": "Download ZIP ({count})",
+    "playlist.downloadZipFiltered": "Download shown ZIP ({count})",
+    "playlist.downloadZipAllTitle": "Download all songs in this playlist as a ZIP archive",
+    "playlist.downloadZipFilteredTitle": "Download currently visible songs as a ZIP archive",
+    "playlist.filteredZipSuffix": "Selection",
     "playlist.uploadPrompt": "Drag & drop songs here or click to browse",
     "playlist.uploadHint": "MP3, M4A, OGG · Multi-file upload · Duration & mathematical cover generated automatically · New songs append to the bottom",
     "playlist.uploading": "Uploading ({current}/{total}): {name}",
@@ -266,6 +271,7 @@
     "toast.playlistPublic": "Playlist is now public",
     "toast.playlistDownloadsEnabled": "Downloads enabled for this playlist",
     "toast.playlistDownloadsDisabled": "Downloads disabled for this playlist",
+    "toast.zipStarted": "Starting ZIP download...",
     "toast.settingsSaved": "Settings saved"
   },
   "de": {
@@ -337,6 +343,11 @@
     "playlist.downloadsOn": "Downloads: An",
     "playlist.downloadsOff": "Downloads: Aus",
     "playlist.downloadsToggleTitle": "Song-Downloads für diese Playlist erlauben oder sperren",
+    "playlist.downloadZipAll": "Als ZIP ({count})",
+    "playlist.downloadZipFiltered": "Angezeigte als ZIP ({count})",
+    "playlist.downloadZipAllTitle": "Alle Songs dieser Playlist als ZIP herunterladen",
+    "playlist.downloadZipFilteredTitle": "Nur die aktuell angezeigten Songs als ZIP herunterladen",
+    "playlist.filteredZipSuffix": "Auswahl",
     "playlist.uploadPrompt": "Songs per Drag & Drop hierher ziehen oder Dateien auswählen",
     "playlist.uploadHint": "MP3, M4A, OGG · Mehrfach-Upload · Länge & mathematisches Cover werden automatisch berechnet · Neue Songs erscheinen immer unten",
     "playlist.uploading": "Lade hoch ({current}/{total}): {name}",
@@ -535,6 +546,7 @@
     "toast.playlistPublic": "Playlist ist jetzt öffentlich",
     "toast.playlistDownloadsEnabled": "Downloads für diese Playlist aktiviert",
     "toast.playlistDownloadsDisabled": "Downloads für diese Playlist deaktiviert",
+    "toast.zipStarted": "ZIP-Download wird gestartet…",
     "toast.settingsSaved": "Einstellungen gespeichert"
   }
 }
