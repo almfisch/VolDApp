@@ -1151,6 +1151,42 @@ if ($action === 'delete_tag' && $method === 'POST') {
     respond(['ok' => true]);
 }
 
+if ($action === 'reorder_tags' && $method === 'POST') {
+    requireAdmin();
+    $body = getJsonBody();
+    $ids = $body['ids'] ?? [];
+    if (!is_array($ids) || count($ids) === 0) {
+        respond(['error' => 'Ungueltige Tag-Reihenfolge.'], 400);
+    }
+
+    $tags = readJson($tagsFile, []);
+    $byId = [];
+    foreach ($tags as $t) {
+        if (isset($t['id'])) {
+            $byId[(string)$t['id']] = $t;
+        }
+    }
+
+    $reordered = [];
+    $seen = [];
+    foreach ($ids as $rawId) {
+        $id = (string)$rawId;
+        if (isset($byId[$id]) && !isset($seen[$id])) {
+            $seen[$id] = true;
+            $reordered[] = $byId[$id];
+        }
+    }
+    foreach ($tags as $t) {
+        $id = (string)($t['id'] ?? '');
+        if ($id !== '' && !isset($seen[$id])) {
+            $reordered[] = $t;
+        }
+    }
+
+    writeJson($tagsFile, $reordered);
+    respond(['ok' => true, 'tags' => $reordered]);
+}
+
 if ($action === 'create_share' && $method === 'POST') {
     requireAdmin();
     $body = getJsonBody();

@@ -842,7 +842,9 @@
         if (tMap.has(tid)) tagCounts.set(tid, (tagCounts.get(tid) || 0) + 1);
       }
     }
-    const availableTags = Array.from(tagCounts.entries()).map(([id, count]) => ({ tag: tMap.get(id), count }));
+    const availableTags = state.tags
+      .filter((tg) => tagCounts.has(tg.id))
+      .map((tg) => ({ tag: tg, count: tagCounts.get(tg.id) }));
     const canDrag =
       opts.isEditable &&
       state.isAdmin &&
@@ -964,7 +966,8 @@
             const isCur = cur && cur.id === s.id;
             const inMz = state.merkzettel.includes(s.id);
             const isSel = activeSelectedIds.includes(s.id);
-            const tagNames = (s.tags || []).map((tid) => tMap.get(tid)).filter(Boolean);
+            const songTagSet = new Set(s.tags || []);
+            const tagNames = state.tags.filter((tg) => songTagSet.has(tg.id));
             const matchingPls = state.isAdmin ? plByFile.get(s.filename) || [] : [];
             const linkedPls = opts.playlistId
               ? matchingPls.filter((p) => p.id !== opts.playlistId)
@@ -1453,7 +1456,8 @@
     const tMap = tagMap();
     const cur = currentTrack();
     const isPlaying = cur && cur.id === song.id && player.isPlaying;
-    const tagObjs = (song.tags || []).map((id) => tMap.get(id)).filter(Boolean);
+    const songTagSet = new Set(song.tags || []);
+    const tagObjs = state.tags.filter((tg) => songTagSet.has(tg.id));
     const inMz = state.merkzettel.includes(song.id);
     const containingPlaylists = state.isAdmin
       ? state.playlists.filter((p) => (p.songs || []).some((s) => s.filename === song.filename))
@@ -1570,10 +1574,16 @@
           <button class="btn btn-primary" type="submit">${ic('plus', 15)}<span>${esc(t('tags.createFull'))}</span></button>
         </form>
       </div>
+      ${state.tags.length > 1 ? `
+        <div style="display:flex;justify-content:flex-end;align-items:center;gap:6px;font-size:12px;color:var(--text-3);margin-bottom:8px;">
+          ${ic('grip', 14)}<span>${esc(t('home.dragHint'))}</span>
+        </div>
+      ` : ''}
       <div class="track-list">
         ${state.tags.length === 0 ? `<div style="padding:28px;text-align:center;color:var(--text-2);font-size:14px;">${esc(t('tags.empty'))}</div>` : state.tags.map((tg) => {
           const count = usageCounts[tg.id] || 0;
           const isEditing = state.editingTagId === tg.id;
+          const canDragTags = state.tags.length > 1 && !state.editingTagId;
           if (isEditing) {
             const curCol = state.editTagColor || tg.color || presets[0];
             return `
@@ -1593,7 +1603,8 @@
             `;
           }
           return `
-            <div class="track-row" style="grid-template-columns:22px minmax(0,1fr) auto;">
+            <div class="track-row" data-tag-id="${esc(tg.id)}" ${canDragTags ? 'draggable="true"' : ''} style="grid-template-columns:${state.tags.length > 1 ? '22px ' : ''}22px minmax(0,1fr) auto;">
+              ${state.tags.length > 1 ? `<div><span class="drag-handle" style="${canDragTags ? '' : 'opacity:0.3;cursor:default;'}" title="${esc(t('home.dragToSort'))}">${ic('grip', 15)}</span></div>` : ''}
               <button type="button" data-edit-tag="${esc(tg.id)}" title="${esc(t('tags.editColorTitle'))}" style="width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,0.22);background:${esc(tg.color)};cursor:pointer;padding:0;"></button>
               <div style="display:flex;align-items:center;gap:10px;min-width:0;">
                 <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(tg.name)}</span>
@@ -1709,6 +1720,41 @@
         toast(t('toast.tagDeleted'));
       };
     });
+
+    if (state.tags.length > 1 && !state.editingTagId) {
+      root.querySelectorAll('.track-row[data-tag-id]').forEach((row) => {
+        const tid = row.getAttribute('data-tag-id');
+        row.ondragstart = (e) => {
+          e.dataTransfer.setData('text/plain', tid);
+          row.style.opacity = '0.5';
+        };
+        row.ondragend = () => {
+          row.style.opacity = '';
+          root.querySelectorAll('.track-row.drag-over').forEach((el) => el.classList.remove('drag-over'));
+        };
+        row.ondragover = (e) => {
+          e.preventDefault();
+          row.classList.add('drag-over');
+        };
+        row.ondragleave = () => row.classList.remove('drag-over');
+        row.ondrop = async (e) => {
+          e.preventDefault();
+          row.classList.remove('drag-over');
+          const fromId = e.dataTransfer.getData('text/plain');
+          if (!fromId || fromId === tid) return;
+          const ids = state.tags.map((tg) => tg.id);
+          const fi = ids.indexOf(fromId);
+          const ti = ids.indexOf(tid);
+          if (fi < 0 || ti < 0) return;
+          ids.splice(ti, 0, ids.splice(fi, 1)[0]);
+          const byId = new Map(state.tags.map((tg) => [tg.id, tg]));
+          state.tags = ids.map((id) => byId.get(id)).filter(Boolean);
+          renderMain();
+          await api('reorder_tags', { ids });
+          await loadState();
+        };
+      });
+    }
   }
 
   function renderSettingsView(root) {
